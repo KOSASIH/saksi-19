@@ -4,6 +4,11 @@ import type { User } from 'firebase/auth';
 import type { Locale, WitnessSummary } from '../types';
 import { COPY } from '../i18n';
 import { authFetch } from '../lib/firebase';
+import {
+  VectorWorldMap,
+  type VectorMapCluster,
+  type VectorMapMerchant,
+} from './VectorWorldMap';
 
 interface LivingMapProps {
   locale: Locale;
@@ -12,28 +17,9 @@ interface LivingMapProps {
   ownedWitnesses: WitnessSummary[];
 }
 
-interface MapCluster {
-  city: string;
-  country: string;
-  coordinates: [number, number] | null;
-  witnessCount: number;
-  earliestYear: number;
-}
-
-interface MapMerchant {
-  id: string;
-  name: string;
-  category: string;
-  city: string;
-  country: string;
-  yearAccepted: number;
-  description: string;
-  coordinates: [number, number] | null;
-}
-
 interface MapPayload {
-  clusters: MapCluster[];
-  merchants: MapMerchant[];
+  clusters: VectorMapCluster[];
+  merchants: VectorMapMerchant[];
   countries: { country: string; count: number }[];
   yearlySeries: Record<number, { witnesses: number; countries: number }>;
   totals: { witnesses: number; countries: number; merchants: number };
@@ -54,7 +40,8 @@ export function LivingMap({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [mapReady, setMapReady] = useState(false);
-  const [mapFallback, setMapFallback] = useState(false);
+  const [mapMode, setMapMode] = useState<'vector' | 'tiles'>('tiles');
+  const [tilesFailed, setTilesFailed] = useState(false);
 
   // Merchant submission state
   const [showSubmit, setShowSubmit] = useState(false);
@@ -123,10 +110,19 @@ export function LivingMap({
     return () => window.clearInterval(timer);
   }, [playing, dataSaver]);
 
-  // Lazy-load MapLibre GL only when Living Map opens AND Data Saver is OFF
+  // Lazy-load MapLibre GL with fixed worker URL and reliable CARTO raster tiles.
+  // Automatically switches to built-in VectorWorldMap if tiles/WebGL cannot load.
   useEffect(() => {
-    if (dataSaver || !mapContainerRef.current) return;
+    if (dataSaver || mapMode !== 'tiles' || !mapContainerRef.current) return;
     let cancelled = false;
+    let tileErrorCount = 0;
+
+    const loadTimeout = window.setTimeout(() => {
+      if (!cancelled && !mapReady) {
+        setTilesFailed(true);
+        setMapMode('vector');
+      }
+    }, 6000);
 
     const initMap = async () => {
       try {
@@ -134,36 +130,78 @@ export function LivingMap({
         const maplibregl = await import('maplibre-gl');
         if (cancelled || !mapContainerRef.current) return;
 
+        // Fix Vite dep pre-bundle worker 404 by pointing to our public worker script
+        if (typeof maplibregl.setWorkerUrl === 'function') {
+          maplibregl.setWorkerUrl('/maplibre-gl-worker.mjs');
+        }
+
         const isDark = document.documentElement.classList.contains('dark');
-        const styleUrl = isDark
-          ? 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json'
-          : 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json';
+        const tileBase = isDark ? 'dark_all' : 'light_all';
 
         const map = new maplibregl.Map({
           container: mapContainerRef.current,
-          style: styleUrl,
-          center: [108, 2],
-          zoom: 2.1,
+          style: {
+            version: 8,
+            sources: {
+              carto: {
+                type: 'raster',
+                tiles: [
+                  `https://a.basemaps.cartocdn.com/${tileBase}/{z}/{x}/{y}.png`,
+                  `https://b.basemaps.cartocdn.com/${tileBase}/{z}/{x}/{y}.png`,
+                  `https://c.basemaps.cartocdn.com/${tileBase}/{z}/{x}/{y}.png`,
+                ],
+                tileSize: 256,
+              },
+            },
+            layers: [
+              {
+                id: 'carto-layer',
+                type: 'raster',
+                source: 'carto',
+                minzoom: 0,
+                maxzoom: 19,
+              },
+            ],
+          },
+          center: [85, 8],
+          zoom: 1.55,
           attributionControl: false,
         });
 
-        map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+        map.addControl(
+          new maplibregl.NavigationControl({ showCompass: false }),
+          'top-right',
+        );
         map.on('load', () => {
-          if (!cancelled) setMapReady(true);
+          window.clearTimeout(loadTimeout);
+          if (!cancelled) {
+            setMapReady(true);
+            setTilesFailed(false);
+          }
         });
         map.on('error', () => {
-          if (!cancelled) setMapFallback(true);
+          tileErrorCount += 1;
+          if (!cancelled && tileErrorCount >= 2) {
+            window.clearTimeout(loadTimeout);
+            setTilesFailed(true);
+            setMapMode('vector');
+          }
         });
 
         mapInstanceRef.current = { map, lib: maplibregl };
       } catch {
-        if (!cancelled) setMapFallback(true);
+        window.clearTimeout(loadTimeout);
+        if (!cancelled) {
+          setTilesFailed(true);
+          setMapMode('vector');
+        }
       }
     };
 
     void initMap();
     return () => {
       cancelled = true;
+      window.clearTimeout(loadTimeout);
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
       if (mapInstanceRef.current?.map) {
@@ -172,11 +210,11 @@ export function LivingMap({
       }
       setMapReady(false);
     };
-  }, [dataSaver]);
+  }, [dataSaver, mapMode]);
 
-  // Sync city-level cluster markers & merchant markers onto the map
+  // Sync city-level cluster markers & merchant markers onto MapLibre map
   useEffect(() => {
-    if (!mapReady || !data || !mapInstanceRef.current) return;
+    if (mapMode !== 'tiles' || !mapReady || !data || !mapInstanceRef.current) return;
     const { map, lib } = mapInstanceRef.current;
 
     markersRef.current.forEach((m) => m.remove());
@@ -230,7 +268,7 @@ export function LivingMap({
         .addTo(map);
       markersRef.current.push(marker);
     }
-  }, [mapReady, data]);
+  }, [mapMode, mapReady, data]);
 
   const handleSubmitMerchant = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -279,16 +317,52 @@ export function LivingMap({
           </p>
         </div>
 
-        {user && hasVerifiedWallet && (
-          <button
-            type="button"
-            onClick={() => setShowSubmit((v) => !v)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-md bg-[var(--accent-pi)] text-white dark:text-[#120D1F] text-xs font-medium cursor-pointer shrink-0 hover:opacity-90"
-          >
-            <Store className="w-4 h-4" aria-hidden="true" />
-            Submit Merchant / Warung
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!dataSaver && (
+            <div
+              role="group"
+              aria-label="Map style"
+              className="inline-flex border border-[var(--border-hairline)] rounded-md overflow-hidden text-xs"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setTilesFailed(false);
+                  setMapMode('tiles');
+                }}
+                className={`px-3 py-1.5 cursor-pointer ${
+                  mapMode === 'tiles'
+                    ? 'bg-[var(--ink-primary)] text-[var(--bg-canvas)] font-medium'
+                    : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)]'
+                }`}
+              >
+                Live Tiles
+              </button>
+              <button
+                type="button"
+                onClick={() => setMapMode('vector')}
+                className={`px-3 py-1.5 cursor-pointer ${
+                  mapMode === 'vector'
+                    ? 'bg-[var(--ink-primary)] text-[var(--bg-canvas)] font-medium'
+                    : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)]'
+                }`}
+              >
+                Vector Atlas
+              </button>
+            </div>
+          )}
+
+          {user && hasVerifiedWallet && (
+            <button
+              type="button"
+              onClick={() => setShowSubmit((v) => !v)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[var(--accent-pi)] text-white dark:text-[#120D1F] text-xs font-medium cursor-pointer shrink-0 hover:opacity-90"
+            >
+              <Store className="w-4 h-4" aria-hidden="true" />
+              Submit Merchant / Warung
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Time Slider 2019 -> Present */}
@@ -480,7 +554,7 @@ export function LivingMap({
 
       {error && <p className="text-sm text-red-700 dark:text-red-400">{error}</p>}
 
-      {/* Map Canvas or Data Saver / Offline Fallback */}
+      {/* Map Canvas or Data Saver Country Table */}
       {dataSaver ? (
         <section className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 space-y-4">
           <div className="flex items-center gap-2 text-sm font-medium text-[var(--accent-pi)]">
@@ -506,16 +580,20 @@ export function LivingMap({
         </section>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-8 border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden relative min-h-[420px]">
-            <div ref={mapContainerRef} className="w-full h-[460px]" />
-            {mapFallback && (
-              <div className="absolute inset-0 bg-[var(--bg-surface)] flex flex-col items-center justify-center p-8 text-center space-y-2">
-                <Globe className="w-6 h-6 text-[var(--accent-pi)]" aria-hidden="true" />
-                <p className="font-display text-2xl">Offline City Ledger View</p>
-                <p className="text-xs text-[var(--ink-secondary)] max-w-md">
-                  Map tiles are unreachable right now. Explore the city and country clusters on the right.
-                </p>
-              </div>
+          <div className="lg:col-span-8 border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden relative min-h-[460px]">
+            {mapMode === 'tiles' ? (
+              <div ref={mapContainerRef} className="w-full h-[460px]" />
+            ) : (
+              <VectorWorldMap
+                clusters={data?.clusters ?? []}
+                merchants={data?.merchants ?? []}
+                selectedYear={selectedYear}
+              />
+            )}
+            {tilesFailed && mapMode === 'vector' && (
+              <p className="px-4 py-1.5 text-[11px] text-[var(--ink-muted)] border-t border-[var(--border-hairline)] bg-[var(--bg-elevated)]">
+                Showing built-in archival vector map (external tile server unreachable in this environment).
+              </p>
             )}
           </div>
 
@@ -527,9 +605,12 @@ export function LivingMap({
               {loading && !data ? (
                 <p className="text-xs text-[var(--ink-muted)]">Loading…</p>
               ) : (
-                <ul className="divide-y divide-[var(--border-hairline)] text-sm">
+                <ul className="divide-y divide-[var(--border-hairline)] text-sm max-h-[280px] overflow-y-auto">
                   {(data?.clusters ?? []).map((c) => (
-                    <li key={`${c.city}-${c.country}`} className="py-2 flex items-center justify-between gap-2">
+                    <li
+                      key={`${c.city}-${c.country}`}
+                      className="py-2 flex items-center justify-between gap-2"
+                    >
                       <span>
                         {c.city}, <span className="text-[var(--ink-muted)]">{c.country}</span>
                       </span>

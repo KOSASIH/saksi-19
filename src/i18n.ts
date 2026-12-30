@@ -115,9 +115,9 @@ export const COPY: Record<Locale, CopyDictionary> = {
     shareCopyLink: 'Copy Link',
     shareCopied: 'Link Copied',
     shareTextEn:
-      'My verified Pioneer memory is permanently preserved in SAKSI·19 (Akta Pioneer). Inspect my public archival certificate:',
+      'My verified Pioneer memory is preserved forever in SAKSI·19 (Akta Pioneer).',
     shareTextId:
-      'Ingatan Pioneer terverifikasi saya tersimpan abadi di SAKSI·19 (Akta Pioneer). Lihat sertifikat arsip publik saya:',
+      'Ingatan Pioneer terverifikasi saya tersimpan abadi di SAKSI·19 (Akta Pioneer).',
     genealogyKicker: 'Silsilah Pioneer · Verified Lineage Graph',
     genealogyTitle: 'The Genealogy Tree of Verified Witnesses',
     genealogySubtitle:
@@ -190,9 +190,9 @@ export const COPY: Record<Locale, CopyDictionary> = {
     shareCopyLink: 'Salin Tautan',
     shareCopied: 'Tautan Disalin',
     shareTextEn:
-      'My verified Pioneer memory is permanently preserved in SAKSI·19 (Akta Pioneer). Inspect my public archival certificate:',
+      'My verified Pioneer memory is preserved forever in SAKSI·19 (Akta Pioneer).',
     shareTextId:
-      'Ingatan Pioneer terverifikasi saya tersimpan abadi di SAKSI·19 (Akta Pioneer). Lihat sertifikat arsip publik saya:',
+      'Ingatan Pioneer terverifikasi saya tersimpan abadi di SAKSI·19 (Akta Pioneer).',
     genealogyKicker: 'Silsilah Pioneer · Grafik Garis Keturunan Terverifikasi',
     genealogyTitle: 'Pohon Silsilah para Saksi Terverifikasi',
     genealogySubtitle:

@@ -254,3 +254,16 @@ export function looksLikeSecret(input: string): boolean {
   }
   return false;
 }
+
+export function slugifyWitnessName(name: string): string {
+  const cleaned = name
+    .replace(/\(\s*example\s*\)/gi, '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return cleaned || 'pioneer';
+}
+

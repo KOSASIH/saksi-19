@@ -23,6 +23,7 @@ import {
   formatArchivalDate,
   shortHash,
   shortWallet,
+  slugifyWitnessName,
   storyLanguageLabel,
 } from '../types';
 import { COPY } from '../i18n';
@@ -188,11 +189,9 @@ export function WitnessProfileView({
 
   const handleDownloadPng = async () => {
     setPngBusy(true);
+    const slug = slugifyWitnessName(data?.witness.displayName ?? 'pioneer');
     try {
-      await downloadCertificateAsPng(
-        certUrl,
-        `saksi-19-akta-${walletAddress.slice(0, 8)}.png`,
-      );
+      await downloadCertificateAsPng(certUrl, `saksi19-akta-${slug}.png`);
     } catch (err) {
       setSaveFeedback(err instanceof Error ? err.message : 'PNG export failed.');
     } finally {
@@ -354,8 +353,9 @@ export function WitnessProfileView({
   }
 
   const { witness, stories, milestones, inviter, invitees } = data;
-  const shareText = locale === 'id' ? t.shareTextId : t.shareTextEn;
-  const fullShareText = `${shareText} ${shareUrl}`;
+  const shareBase = locale === 'id' ? t.shareTextId : t.shareTextEn;
+  const shareText = `${shareBase}\nCode can be copied. Verified memory cannot.`;
+  const fullShareText = `${shareText}\n${shareUrl}`;
   const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(fullShareText)}`;
   const xShareUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(shareUrl)}`;
   const telegramUrl = `https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(shareText)}`;

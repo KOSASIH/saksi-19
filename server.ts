@@ -24,6 +24,12 @@ import {
   moderateReport,
 } from './src/db/archive-phase2.ts';
 import {
+  exportFullArchiveBackup,
+  purgeExampleWitnesses,
+  seedExampleWitnessesInsertOnly,
+} from './src/db/example-seed.ts';
+import { slugifyWitnessName } from './src/types.ts';
+import {
   appendStoryVersion,
   createStoryWithVersion,
   detectInvitationCycle,
@@ -271,7 +277,7 @@ app.get('/api/witnesses/:address/certificate.svg', async (req, res) => {
     if (req.query.download === '1') {
       res.setHeader(
         'Content-Disposition',
-        `attachment; filename="saksi-19-akta-${detail.witness.walletAddress.slice(0, 8)}.svg"`,
+        `attachment; filename="saksi19-akta-${slugifyWitnessName(detail.witness.displayName)}.svg"`,
       );
     }
     res.send(svg);
@@ -1202,6 +1208,51 @@ app.delete('/api/admin/milestones/:id', requireAdmin, writeLimiter, async (req: 
   } catch (error) {
     console.error('DELETE /api/admin/milestones failed:', error);
     res.status(500).json({ error: 'Unable to delete global milestone.' });
+  }
+});
+
+// Admin-only full JSON archive backup with SHA-256 integrity hash
+app.get('/api/admin/export', requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const backup = await exportFullArchiveBackup();
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    await recordAuditLog({
+      actor: req.user!.email ?? req.user!.uid,
+      action: 'ARCHIVE_BACKUP_EXPORTED',
+      target: dateStamp,
+      details: `Exported ${backup.counts.witnesses} witnesses & ${backup.counts.stories} stories (SHA-256 ${backup.integritySha256.slice(0, 12)}…).`,
+    });
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="saksi19-archive-backup-${dateStamp}.json"`,
+    );
+    res.send(JSON.stringify(backup, null, 2));
+  } catch (error) {
+    console.error('GET /api/admin/export failed:', error);
+    res.status(500).json({ error: 'Unable to export full archive backup.' });
+  }
+});
+
+// Admin-only one-click purge of EXAMPLE demo records (never touches real Witnesses)
+app.delete('/api/admin/examples', requireAdmin, writeLimiter, async (req: AuthRequest, res) => {
+  try {
+    const result = await purgeExampleWitnesses(req.user!.email ?? req.user!.uid);
+    res.json({ ok: true, ...result });
+  } catch (error) {
+    console.error('DELETE /api/admin/examples failed:', error);
+    res.status(500).json({ error: 'Unable to remove example records.' });
+  }
+});
+
+// Admin-only insert-only re-seed of the 12 EXAMPLE Witnesses
+app.post('/api/admin/examples/seed', requireAdmin, writeLimiter, async (req: AuthRequest, res) => {
+  try {
+    const result = await seedExampleWitnessesInsertOnly(req.user!.email ?? req.user!.uid);
+    res.json({ ok: true, ...result });
+  } catch (error) {
+    console.error('POST /api/admin/examples/seed failed:', error);
+    res.status(500).json({ error: 'Unable to seed example records.' });
   }
 });
 

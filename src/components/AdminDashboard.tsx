@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Check, ShieldAlert, Trash2, X } from 'lucide-react';
+import { Check, Database, Download, ShieldAlert, Trash2, X } from 'lucide-react';
 import type { AuditLogRecord, GlobalMilestoneRecord, Locale } from '../types';
 import { ERA_OPTIONS, formatArchivalDate } from '../types';
 import { COPY } from '../i18n';
@@ -55,6 +55,8 @@ export function AdminDashboard({ locale }: AdminDashboardProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [confirmPurge, setConfirmPurge] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [mForm, setMForm] = useState({
@@ -213,15 +215,121 @@ export function AdminDashboard({ locale }: AdminDashboardProps) {
     );
   }
 
+  const handleExportBackup = async () => {
+    setBackupBusy(true);
+    setFeedback(null);
+    try {
+      const resp = await authFetch('/api/admin/export');
+      if (!resp.ok) throw new Error('Unable to export archive backup.');
+      const blob = await resp.blob();
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `saksi19-archive-backup-${dateStamp}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setFeedback('Full archive backup JSON downloaded with SHA-256 integrity hash.');
+      await loadAll();
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'Export failed.');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handlePurgeExamples = async () => {
+    setFeedback(null);
+    try {
+      const resp = await authFetch('/api/admin/examples', { method: 'DELETE' });
+      const body = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(body.error ?? 'Unable to remove example data.');
+      setConfirmPurge(false);
+      setFeedback(
+        `Removed ${body.removedWitnesses ?? 0} EXAMPLE Witnesses and ${body.removedStories ?? 0} demo stories. Real records were untouched.`,
+      );
+      await loadAll();
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'Purge failed.');
+    }
+  };
+
+  const handleSeedExamples = async () => {
+    setFeedback(null);
+    try {
+      const resp = await authFetch('/api/admin/examples/seed', { method: 'POST' });
+      const body = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(body.error ?? 'Unable to seed example data.');
+      setFeedback(
+        `Insert-only seed added ${body.insertedWitnesses ?? 0} EXAMPLE Witnesses and ${body.insertedStories ?? 0} stories.`,
+      );
+      await loadAll();
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'Seed failed.');
+    }
+  };
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-12">
-      <div className="border-b border-[var(--border-hairline)] pb-6 space-y-1">
-        <p className="text-xs tracking-[0.14em] uppercase text-[var(--accent-pi)] font-medium">
-          {t.adminKicker}
-        </p>
-        <h1 className="font-display text-4xl sm:text-5xl font-semibold text-[var(--ink-primary)]">
-          {t.adminTitle}
-        </h1>
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-[var(--border-hairline)] pb-6">
+        <div className="space-y-1">
+          <p className="text-xs tracking-[0.14em] uppercase text-[var(--accent-pi)] font-medium">
+            {t.adminKicker}
+          </p>
+          <h1 className="font-display text-4xl sm:text-5xl font-semibold text-[var(--ink-primary)]">
+            {t.adminTitle}
+          </h1>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <button
+            type="button"
+            disabled={backupBusy}
+            onClick={() => void handleExportBackup()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-[var(--ink-primary)] text-[var(--bg-canvas)] font-medium cursor-pointer hover:opacity-90 disabled:opacity-60"
+          >
+            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            {backupBusy ? 'Exporting…' : 'Export Full Backup (JSON)'}
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleSeedExamples()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] font-medium cursor-pointer hover:bg-[var(--bg-surface)]"
+          >
+            <Database className="w-3.5 h-3.5" aria-hidden="true" />
+            Restore 12 Examples
+          </button>
+          {!confirmPurge ? (
+            <button
+              type="button"
+              onClick={() => setConfirmPurge(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md border border-red-300 dark:border-red-900/60 text-red-700 dark:text-red-400 font-medium cursor-pointer hover:bg-red-50/70 dark:hover:bg-red-950/30"
+            >
+              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+              Remove Example Data
+            </button>
+          ) : (
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md border border-red-500 bg-red-50 dark:bg-red-950/40">
+              <span className="text-red-800 dark:text-red-300">Purge EXAMPLE rows only?</span>
+              <button
+                type="button"
+                onClick={() => void handlePurgeExamples()}
+                className="px-2 py-1 rounded bg-red-700 text-white cursor-pointer"
+              >
+                Confirm
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmPurge(false)}
+                className="px-2 py-1 text-[var(--ink-secondary)] cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {feedback && (

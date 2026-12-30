@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ShieldCheck, Menu, X } from 'lucide-react';
+import { Globe, Menu, ShieldCheck, X, Zap } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type { AppView, Locale } from '../types';
 import { COPY } from '../i18n';
@@ -9,6 +9,8 @@ interface ArchiveHeaderProps {
   onNavigate: (view: AppView) => void;
   locale: Locale;
   onSetLocale: (next: Locale) => void;
+  dataSaver: boolean;
+  onToggleDataSaver: () => void;
   user: User | null;
   isAdmin: boolean;
   authLoading: boolean;
@@ -21,6 +23,8 @@ export function ArchiveHeader({
   onNavigate,
   locale,
   onSetLocale,
+  dataSaver,
+  onToggleDataSaver,
   user,
   isAdmin,
   authLoading,
@@ -158,22 +162,46 @@ export function ArchiveHeader({
         {menuOpen && (
           <nav
             aria-label="Mobile"
-            className="lg:hidden border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3 grid grid-cols-2 gap-1"
+            className="lg:hidden border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3 space-y-3"
           >
-            {navItems.map((item) => (
+            <div className="grid grid-cols-2 gap-1">
+              {navItems.map((item) => (
+                <button
+                  key={item.view}
+                  type="button"
+                  onClick={() => handleNav(item.view)}
+                  className={`text-left px-3 py-2.5 text-sm rounded-md cursor-pointer ${
+                    activeView === item.view
+                      ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] font-medium'
+                      : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <div className="pt-2 border-t border-[var(--border-hairline)] flex flex-wrap items-center gap-2 text-xs">
               <button
-                key={item.view}
                 type="button"
-                onClick={() => handleNav(item.view)}
-                className={`text-left px-3 py-2.5 text-sm rounded-md cursor-pointer ${
-                  activeView === item.view
-                    ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)] font-medium'
-                    : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)]'
+                onClick={() => onSetLocale(locale === 'en' ? 'id' : 'en')}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-primary)] cursor-pointer"
+              >
+                <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                {locale === 'en' ? 'Bahasa Indonesia (ID)' : 'English (EN)'}
+              </button>
+              <button
+                type="button"
+                onClick={onToggleDataSaver}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md border cursor-pointer ${
+                  dataSaver
+                    ? 'border-[var(--accent-pi)] bg-[var(--accent-pi)] text-white dark:text-[#120D1F]'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-primary)]'
                 }`}
               >
-                {item.label}
+                <Zap className="w-3.5 h-3.5" aria-hidden="true" />
+                {dataSaver ? t.dataSaverOn : t.dataSaverOff}
               </button>
-            ))}
+            </div>
           </nav>
         )}
       </header>

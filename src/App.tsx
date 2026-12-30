@@ -294,6 +294,8 @@ export default function App() {
         onNavigate={navigate}
         locale={locale}
         onSetLocale={setLocale}
+        dataSaver={dataSaver}
+        onToggleDataSaver={() => setDataSaver((prev) => !prev)}
         user={user}
         isAdmin={isAdmin}
         authLoading={authLoading}
