@@ -61,7 +61,13 @@ export const storyCreateSchema = z.object({
   walletAddress: piAddressSchema,
   title: safeString(140),
   body: safeString(12000),
+  language: z.enum(['en', 'id', 'other']).default('en'),
   eraTag: z.enum([
+    'Founder Era 2019',
+    'Pioneer Era 2020-2021',
+    'Expansion Era 2022-2023',
+    'Migration Era 2024-2025',
+    'Open Network Era 2026+',
     '2019 Founder Era',
     '2020 Early Era',
     '2021 Testnet Era',
@@ -95,9 +101,15 @@ export const storyCreateSchema = z.object({
 export const storyUpdateSchema = z.object({
   title: safeString(140),
   body: safeString(12000),
+  language: z.enum(['en', 'id', 'other']).optional(),
   locationLabel: safeString(100).optional(),
   eraTag: z
     .enum([
+      'Founder Era 2019',
+      'Pioneer Era 2020-2021',
+      'Expansion Era 2022-2023',
+      'Migration Era 2024-2025',
+      'Open Network Era 2026+',
       '2019 Founder Era',
       '2020 Early Era',
       '2021 Testnet Era',
@@ -128,4 +140,35 @@ export const milestoneCreateSchema = z.object({
   ]),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD date format.'),
   note: safeString(240),
+});
+
+export const inviteDisputeSchema = z.object({
+  action: z.enum(['dispute', 'remove']),
+  reason: z.string().trim().max(300).optional(),
+});
+
+export const merchantMarkerCreateSchema = z.object({
+  name: safeString(100),
+  category: z.enum(['warung', 'merchant', 'meetup']),
+  city: safeString(80),
+  country: safeString(60),
+  yearAccepted: z.number().int().min(2019).max(2030),
+  description: safeString(500),
+  submittedByWallet: piAddressSchema,
+});
+
+export const globalMilestoneUpsertSchema = z.object({
+  year: z.number().int().min(2019).max(2030),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD date format.'),
+  eraTag: safeString(60),
+  titleEn: safeString(120),
+  titleId: safeString(120),
+  descriptionEn: safeString(600),
+  descriptionId: safeString(600),
+  category: z.enum(['protocol', 'community', 'migration']).default('protocol'),
+});
+
+export const moderationDecisionSchema = z.object({
+  action: z.enum(['approve', 'reject', 'dismiss', 'soft_delete']),
+  note: z.string().trim().max(240).optional(),
 });

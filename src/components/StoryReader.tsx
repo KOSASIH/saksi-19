@@ -14,7 +14,14 @@ import type {
   StoryListItem,
   StoryVersionRecord,
 } from '../types';
-import { ERA_OPTIONS, formatArchivalDate, shortHash, shortWallet } from '../types';
+import {
+  ERA_OPTIONS,
+  eraLabel,
+  formatArchivalDate,
+  shortHash,
+  shortWallet,
+  storyLanguageLabel,
+} from '../types';
 import { authFetch } from '../lib/firebase';
 import { ArchivalImage } from './ArchivalImage';
 
@@ -249,7 +256,9 @@ export function StoryReader({
         <article className="lg:col-span-8 space-y-8 max-w-2xl">
           <header className="space-y-4">
             <div className="text-xs text-[var(--ink-muted)] flex flex-wrap items-center gap-2">
-              <span className="text-[var(--accent-pi)] font-medium">{story.eraTag}</span>
+              <span className="text-[var(--accent-pi)] font-medium">{eraLabel(story.eraTag)}</span>
+              <span aria-hidden="true">&middot;</span>
+              <span>{storyLanguageLabel(story.language)}</span>
               <span aria-hidden="true">&middot;</span>
               <span>{story.locationLabel}</span>
               <span aria-hidden="true">&middot;</span>

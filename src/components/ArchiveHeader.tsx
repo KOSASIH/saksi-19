@@ -8,7 +8,9 @@ interface ArchiveHeaderProps {
   activeView: AppView;
   onNavigate: (view: AppView) => void;
   locale: Locale;
+  onSetLocale: (next: Locale) => void;
   user: User | null;
+  isAdmin: boolean;
   authLoading: boolean;
   onSignIn: () => void;
   onSignOut: () => void;
@@ -18,7 +20,9 @@ export function ArchiveHeader({
   activeView,
   onNavigate,
   locale,
+  onSetLocale,
   user,
+  isAdmin,
   authLoading,
   onSignIn,
   onSignOut,
@@ -29,10 +33,17 @@ export function ArchiveHeader({
   const navItems: { view: AppView; label: string }[] = [
     { view: 'archive', label: t.navArchive },
     { view: 'stories', label: t.navStories },
+    { view: 'genealogy', label: t.navGenealogy },
+    { view: 'map', label: t.navMap },
+    { view: 'timeline', label: t.navTimeline },
     { view: 'verify', label: t.navVerify },
     { view: 'ledger', label: t.navLedger },
     { view: 'search', label: t.navSearch },
   ];
+
+  if (isAdmin) {
+    navItems.push({ view: 'admin', label: t.navAdmin });
+  }
 
   const handleNav = (view: AppView) => {
     onNavigate(view);
@@ -41,10 +52,9 @@ export function ArchiveHeader({
 
   return (
     <div className="sticky top-0 z-40 no-print">
-      {/* Strict 3-zone Top Bar Contract */}
       <header className="w-full bg-[var(--bg-canvas)]/95 backdrop-blur-sm border-b border-[var(--border-hairline)]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-line Brand Wordmark */}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-4">
+          {/* Zone 1: Brand Wordmark */}
           <button
             type="button"
             onClick={() => handleNav('archive')}
@@ -53,10 +63,10 @@ export function ArchiveHeader({
             SAKSI·19
           </button>
 
-          {/* Zone 2: 5 clean single-line text nav links */}
+          {/* Zone 2: Desktop Navigation */}
           <nav
             aria-label="Primary"
-            className="hidden md:flex items-center gap-7 text-sm font-medium"
+            className="hidden lg:flex items-center gap-5 text-[13px] font-medium"
           >
             {navItems.map((item) => {
               const isActive =
@@ -80,14 +90,45 @@ export function ArchiveHeader({
             })}
           </nav>
 
-          {/* Zone 3: Single primary action */}
-          <div className="flex items-center gap-3 shrink-0">
+          {/* Zone 3: Language Switch + Auth Action */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            <div
+              role="group"
+              aria-label="Interface language"
+              className="inline-flex items-center border border-[var(--border-hairline)] rounded-md overflow-hidden text-[11px] font-mono shrink-0"
+            >
+              <button
+                type="button"
+                onClick={() => onSetLocale('en')}
+                aria-pressed={locale === 'en'}
+                className={`px-2 py-1 cursor-pointer transition-colors ${
+                  locale === 'en'
+                    ? 'bg-[var(--ink-primary)] text-[var(--bg-canvas)] font-medium'
+                    : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)]'
+                }`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => onSetLocale('id')}
+                aria-pressed={locale === 'id'}
+                className={`px-2 py-1 cursor-pointer transition-colors ${
+                  locale === 'id'
+                    ? 'bg-[var(--ink-primary)] text-[var(--bg-canvas)] font-medium'
+                    : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)]'
+                }`}
+              >
+                ID
+              </button>
+            </div>
+
             {user ? (
               <button
                 type="button"
                 onClick={onSignOut}
                 title={user.email ?? 'Signed in'}
-                className="px-4 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 rounded-md border border-[var(--border-strong)] text-[var(--ink-primary)] hover:bg-[var(--bg-surface)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pi)]"
+                className="px-3.5 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 rounded-md border border-[var(--border-strong)] text-[var(--ink-primary)] hover:bg-[var(--bg-surface)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pi)]"
               >
                 {t.signOut}
               </button>
@@ -96,7 +137,7 @@ export function ArchiveHeader({
                 type="button"
                 disabled={authLoading}
                 onClick={onSignIn}
-                className="px-4 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 rounded-md bg-[var(--ink-primary)] text-[var(--bg-canvas)] hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pi)]"
+                className="px-3.5 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 rounded-md bg-[var(--ink-primary)] text-[var(--bg-canvas)] hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pi)]"
               >
                 {t.signIn}
               </button>
@@ -106,18 +147,18 @@ export function ArchiveHeader({
               type="button"
               onClick={() => setMenuOpen((prev) => !prev)}
               aria-label={menuOpen ? 'Close navigation' : 'Open navigation'}
-              className="md:hidden p-2 text-[var(--ink-primary)] hover:bg-[var(--bg-surface)] rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pi)]"
+              className="lg:hidden p-2 text-[var(--ink-primary)] hover:bg-[var(--bg-surface)] rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pi)]"
             >
               {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
         </div>
 
-        {/* Mobile navigation sheet */}
+        {/* Mobile / Tablet navigation sheet */}
         {menuOpen && (
           <nav
             aria-label="Mobile"
-            className="md:hidden border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3 flex flex-col gap-1"
+            className="lg:hidden border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-3 grid grid-cols-2 gap-1"
           >
             {navItems.map((item) => (
               <button

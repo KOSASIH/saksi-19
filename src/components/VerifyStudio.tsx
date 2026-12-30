@@ -6,15 +6,30 @@ import {
   ImagePlus,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   X,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
-import type { VerificationChallenge, WitnessSummary } from '../types';
+import type {
+  Locale,
+  StoryLanguage,
+  VerificationChallenge,
+  WitnessSummary,
+} from '../types';
 import { ERA_OPTIONS, looksLikeSecret } from '../types';
+import { COPY } from '../i18n';
 import { authFetch } from '../lib/firebase';
 import { compressAndStripExif } from '../lib/image-privacy';
+import {
+  loadOfflineDrafts,
+  removeOfflineDraft,
+  saveOfflineDraft,
+  useOnlineStatus,
+  type OfflineStoryDraft,
+} from '../lib/pwa';
 
 interface VerifyStudioProps {
+  locale: Locale;
   user: User | null;
   ownedWitnesses: WitnessSummary[];
   onSignIn: () => void;
@@ -24,6 +39,7 @@ interface VerifyStudioProps {
 }
 
 export function VerifyStudio({
+  locale,
   user,
   ownedWitnesses,
   onSignIn,
@@ -31,6 +47,9 @@ export function VerifyStudio({
   onOpenStory,
   onOpenWitness,
 }: VerifyStudioProps) {
+  const t = COPY[locale];
+  const isOnline = useOnlineStatus();
+
   const [network, setNetwork] = useState<'testnet' | 'mainnet'>('testnet');
   const [expectedWallet, setExpectedWallet] = useState('');
   const [challenge, setChallenge] = useState<VerificationChallenge | null>(null);
@@ -45,7 +64,10 @@ export function VerifyStudio({
   // Story composer state (for verified owners)
   const [selectedWallet, setSelectedWallet] = useState('');
   const [storyTitle, setStoryTitle] = useState('');
-  const [storyEra, setStoryEra] = useState<string>('2019 Founder Era');
+  const [storyEra, setStoryEra] = useState<string>('Founder Era 2019');
+  const [storyLanguage, setStoryLanguage] = useState<StoryLanguage>(
+    locale === 'id' ? 'id' : 'en',
+  );
   const [storyLocation, setStoryLocation] = useState('');
   const [storyBody, setStoryBody] = useState('');
   const [storyPhoto, setStoryPhoto] = useState<{
@@ -58,6 +80,7 @@ export function VerifyStudio({
   const [photoBusy, setPhotoBusy] = useState(false);
   const [publishBusy, setPublishBusy] = useState(false);
   const [publishFeedback, setPublishFeedback] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<OfflineStoryDraft[]>(() => loadOfflineDrafts());
 
   useEffect(() => {
     if (!selectedWallet && ownedWitnesses[0]?.walletAddress) {
@@ -66,7 +89,7 @@ export function VerifyStudio({
   }, [ownedWitnesses, selectedWallet]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || !isOnline) return;
     const loadExisting = async () => {
       try {
         const resp = await authFetch('/api/verification/challenges');
@@ -81,7 +104,7 @@ export function VerifyStudio({
       }
     };
     void loadExisting();
-  }, [user]);
+  }, [user, isOnline]);
 
   const copyText = async (label: string, value: string) => {
     try {
@@ -168,6 +191,28 @@ export function VerifyStudio({
     }
   };
 
+  const handleSaveDraft = () => {
+    if (!storyTitle.trim() && !storyBody.trim()) return;
+    saveOfflineDraft({
+      walletAddress: selectedWallet || ownedWitnesses[0]?.walletAddress || '',
+      title: storyTitle.trim() || 'Untitled Draft',
+      eraTag: storyEra,
+      language: storyLanguage,
+      locationLabel: storyLocation.trim() || 'City, Country',
+      body: storyBody,
+      photo: storyPhoto
+        ? {
+            dataUrl: storyPhoto.dataUrl,
+            width: storyPhoto.width,
+            height: storyPhoto.height,
+            caption: storyPhoto.caption.trim() || null,
+          }
+        : null,
+    });
+    setDrafts(loadOfflineDrafts());
+    setPublishFeedback(t.draftSavedOffline);
+  };
+
   const handlePublishStory = async (e: React.FormEvent) => {
     e.preventDefault();
     setPublishFeedback(null);
@@ -175,6 +220,16 @@ export function VerifyStudio({
       setPublishFeedback('Verify a Pi wallet first before publishing a story.');
       return;
     }
+
+    if (!isOnline) {
+      handleSaveDraft();
+      setStoryTitle('');
+      setStoryBody('');
+      setStoryLocation('');
+      setStoryPhoto(null);
+      return;
+    }
+
     setPublishBusy(true);
     try {
       const resp = await authFetch('/api/stories', {
@@ -183,6 +238,7 @@ export function VerifyStudio({
           walletAddress: selectedWallet,
           title: storyTitle,
           eraTag: storyEra,
+          language: storyLanguage,
           locationLabel: storyLocation,
           body: storyBody,
           photo: storyPhoto
@@ -207,10 +263,33 @@ export function VerifyStudio({
         setPublishFeedback('Story published and sealed into today’s Merkle root.');
       }
     } catch (err) {
-      setPublishFeedback(err instanceof Error ? err.message : 'Publishing failed.');
+      // Preserve draft automatically if network drops during publish
+      saveOfflineDraft({
+        walletAddress: selectedWallet,
+        title: storyTitle,
+        eraTag: storyEra,
+        language: storyLanguage,
+        locationLabel: storyLocation,
+        body: storyBody,
+        photo: null,
+      });
+      setDrafts(loadOfflineDrafts());
+      setPublishFeedback(
+        `${err instanceof Error ? err.message : 'Publishing failed.'} A local draft copy was kept safely on this device.`,
+      );
     } finally {
       setPublishBusy(false);
     }
+  };
+
+  const handleLoadDraftIntoForm = (draft: OfflineStoryDraft) => {
+    setStoryTitle(draft.title);
+    setStoryEra(draft.eraTag);
+    setStoryLanguage(draft.language);
+    setStoryLocation(draft.locationLabel);
+    setStoryBody(draft.body);
+    if (draft.walletAddress) setSelectedWallet(draft.walletAddress);
+    setDrafts(removeOfflineDraft(draft.localId));
   };
 
   const minutesRemaining = challenge
@@ -227,7 +306,7 @@ export function VerifyStudio({
           Prove wallet ownership without ever touching your passphrase.
         </h1>
         <p className="text-sm sm:text-base text-[var(--ink-secondary)] leading-relaxed">
-          SAKSI-19 verifies ownership directly on the Pi blockchain using a one-time 8-character memo challenge sent to the official archive wallet.
+          SAKSI·19 verifies ownership directly on the Pi blockchain using a one-time 8-character memo challenge sent to the official archive wallet.
         </p>
       </div>
 
@@ -310,7 +389,7 @@ export function VerifyStudio({
             <button
               type="button"
               onClick={handleGenerateChallenge}
-              disabled={challengeBusy}
+              disabled={challengeBusy || !isOnline}
               className="px-5 py-2.5 rounded-md bg-[var(--accent-pi)] text-white dark:text-[#120D1F] text-sm font-medium cursor-pointer hover:opacity-90 disabled:opacity-60"
             >
               {challengeBusy ? 'Generating Code…' : 'Generate 8-Character Challenge'}
@@ -396,7 +475,7 @@ export function VerifyStudio({
                 <button
                   type="button"
                   onClick={handleCheckChallenge}
-                  disabled={checkBusy || challenge.status === 'verified'}
+                  disabled={checkBusy || challenge.status === 'verified' || !isOnline}
                   className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-[var(--ink-primary)] text-[var(--bg-canvas)] text-sm font-medium cursor-pointer disabled:opacity-60"
                 >
                   <RefreshCw className={`w-4 h-4 ${checkBusy ? 'animate-spin' : ''}`} aria-hidden="true" />
@@ -455,7 +534,7 @@ export function VerifyStudio({
                   03. Publish a Pioneer Story
                 </h2>
                 <p className="text-xs text-[var(--ink-muted)]">
-                  Proof-of-wallet gated. Photos are resized and stripped of EXIF/GPS metadata on your device before upload.
+                  Proof-of-wallet gated. Photos are resized and stripped of EXIF/GPS metadata on your device. Works offline via local draft sync.
                 </p>
               </div>
 
@@ -488,7 +567,7 @@ export function VerifyStudio({
                 className="w-full px-3.5 py-2.5 text-sm bg-[var(--bg-elevated)] border border-[var(--border-hairline)] rounded-md focus:outline-none focus:ring-2 focus:ring-[var(--accent-pi)]"
               />
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <select
                   value={storyEra}
                   onChange={(e) => setStoryEra(e.target.value)}
@@ -498,12 +577,22 @@ export function VerifyStudio({
                     <option key={era} value={era}>{era}</option>
                   ))}
                 </select>
+                <select
+                  aria-label={t.storyLanguageLabel}
+                  value={storyLanguage}
+                  onChange={(e) => setStoryLanguage(e.target.value as StoryLanguage)}
+                  className="px-3 py-2 text-sm bg-[var(--bg-elevated)] border border-[var(--border-hairline)] rounded-md"
+                >
+                  <option value="en">English</option>
+                  <option value="id">Bahasa Indonesia</option>
+                  <option value="other">Original Language</option>
+                </select>
                 <input
                   type="text"
                   value={storyLocation}
                   onChange={(e) => setStoryLocation(e.target.value)}
                   required
-                  placeholder="City, Country (never exact address)"
+                  placeholder="City, Country"
                   className="px-3 py-2 text-sm bg-[var(--bg-elevated)] border border-[var(--border-hairline)] rounded-md"
                 />
               </div>
@@ -568,14 +657,62 @@ export function VerifyStudio({
                 <p className="text-xs text-[var(--accent-pi)]">{publishFeedback}</p>
               )}
 
-              <button
-                type="submit"
-                disabled={publishBusy || ownedWitnesses.length === 0}
-                className="w-full px-5 py-2.5 rounded-md bg-[var(--accent-pi)] text-white dark:text-[#120D1F] text-sm font-medium cursor-pointer hover:opacity-90 disabled:opacity-50"
-              >
-                {publishBusy ? 'Hashing & Sealing Story…' : 'Publish & Hash Story'}
-              </button>
+              <div className="flex flex-col sm:flex-row gap-3">
+                <button
+                  type="submit"
+                  disabled={publishBusy || ownedWitnesses.length === 0}
+                  className="flex-1 px-5 py-2.5 rounded-md bg-[var(--accent-pi)] text-white dark:text-[#120D1F] text-sm font-medium cursor-pointer hover:opacity-90 disabled:opacity-50"
+                >
+                  {!isOnline
+                    ? t.saveDraftOffline
+                    : publishBusy
+                      ? 'Hashing & Sealing Story…'
+                      : 'Publish & Hash Story'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveDraft}
+                  className="px-4 py-2.5 rounded-md border border-[var(--border-strong)] text-xs font-medium cursor-pointer hover:bg-[var(--bg-surface)]"
+                >
+                  {t.saveDraftOffline}
+                </button>
+              </div>
             </form>
+
+            {drafts.length > 0 && (
+              <div className="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-3">
+                <p className="text-xs uppercase tracking-wider text-[var(--ink-muted)]">
+                  Saved Offline Drafts ({drafts.length})
+                </p>
+                <ul className="divide-y divide-[var(--border-hairline)] text-xs">
+                  {drafts.map((d) => (
+                    <li key={d.localId} className="py-2.5 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-medium text-[var(--ink-primary)] truncate">{d.title}</p>
+                        <p className="text-[var(--ink-muted)]">{d.eraTag} · {d.locationLabel}</p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleLoadDraftIntoForm(d)}
+                          className="text-[var(--accent-pi)] hover:underline cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Delete draft"
+                          onClick={() => setDrafts(removeOfflineDraft(d.localId))}
+                          className="p-1 text-[var(--ink-muted)] hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </section>
         </div>
       )}

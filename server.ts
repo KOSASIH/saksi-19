@@ -7,12 +7,22 @@ import { eq, desc, and } from 'drizzle-orm';
 import { createServer as createViteServer } from 'vite';
 import { db } from './src/db/index.ts';
 import {
+  globalMilestones,
+  merchantMarkers,
   milestones,
   reports,
   stories,
   verificationChallenges,
   witnesses,
 } from './src/db/schema.ts';
+import {
+  getAdminDashboardData,
+  getGenealogyGraphData,
+  getLivingMapData,
+  getWitnessLineageMetrics,
+  listGlobalMilestones,
+  moderateReport,
+} from './src/db/archive-phase2.ts';
 import {
   appendStoryVersion,
   createStoryWithVersion,
@@ -48,7 +58,11 @@ import {
 import { renderWitnessCertificateSvg } from './src/lib/certificate-svg.ts';
 import {
   createChallengeSchema,
+  globalMilestoneUpsertSchema,
+  inviteDisputeSchema,
+  merchantMarkerCreateSchema,
   milestoneCreateSchema,
+  moderationDecisionSchema,
   piAddressSchema,
   reportCreateSchema,
   storyCreateSchema,
@@ -142,7 +156,7 @@ app.get('/api/me', requireAuth, async (req: AuthRequest, res) => {
     const name = typeof req.user!.name === 'string' ? req.user!.name : undefined;
     const user = await getOrCreateUser(uid, email, name);
     const ownedWitnesses = await getUserOwnedWitnesses(uid);
-    res.json({ user, ownedWitnesses });
+    res.json({ user, ownedWitnesses, isAdmin: isAdminEmailServer(email) });
   } catch (error) {
     console.error('/api/me error:', error);
     res.status(500).json({ error: 'Unable to load account profile.' });
@@ -195,10 +209,15 @@ app.get('/api/witnesses/:address', async (req, res) => {
       return;
     }
 
+    const lineage = await getWitnessLineageMetrics(parsed.data);
+
     res.json({
       witness: {
         ...detail.witness,
         ownerUid: undefined,
+        ancestorCount: lineage.ancestorCount,
+        descendantCount: lineage.descendantCount,
+        generation: lineage.generation,
       },
       stories: detail.stories,
       milestones: detail.milestones,
@@ -666,6 +685,7 @@ app.post('/api/stories', requireAuth, writeLimiter, async (req: AuthRequest, res
       walletAddress: parsed.data.walletAddress,
       title: parsed.data.title,
       body: parsed.data.body,
+      language: parsed.data.language,
       eraTag: parsed.data.eraTag,
       locationLabel: parsed.data.locationLabel,
       photo: parsed.data.photo ?? null,
@@ -719,6 +739,7 @@ app.put('/api/stories/:id', requireAuth, writeLimiter, async (req: AuthRequest, 
       storyId,
       title: parsed.data.title,
       body: parsed.data.body,
+      language: parsed.data.language,
       locationLabel: parsed.data.locationLabel,
       eraTag: parsed.data.eraTag,
       actor: req.user!.email ?? req.user!.uid,
@@ -836,6 +857,351 @@ app.get('/api/search', async (req, res) => {
   } catch (error) {
     console.error('GET /api/search failed:', error);
     res.status(500).json({ error: 'Unable to execute archive search.' });
+  }
+});
+
+// --- PHASE 2: GENEALOGY, DISPUTES, TIMELINE, LIVING MAP, ADMIN ---
+
+function isAdminEmailServer(email?: string): boolean {
+  if (!email) return false;
+  const list = (process.env['ADMIN_EMAILS'] ?? '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  return list.includes(email.toLowerCase());
+}
+
+const requireAdmin = async (
+  req: AuthRequest,
+  res: express.Response,
+  next: express.NextFunction,
+): Promise<void> => {
+  await requireAuth(req, res, () => {
+    if (!isAdminEmailServer(req.user?.email)) {
+      res.status(403).json({ error: 'Forbidden: administrator access required.' });
+      return;
+    }
+    next();
+  });
+};
+
+// Genealogy Tree data (canvas-ready nodes + edges + lineage metrics)
+app.get('/api/genealogy', async (_req, res) => {
+  try {
+    const graph = await getGenealogyGraphData();
+    res.json(graph);
+  } catch (error) {
+    console.error('GET /api/genealogy failed:', error);
+    res.status(500).json({ error: 'Unable to load genealogy tree.' });
+  }
+});
+
+// Inviter can dispute or remove a false "Invited by" claim
+app.post('/api/witnesses/:address/invite-dispute', requireAuth, writeLimiter, async (req: AuthRequest, res) => {
+  try {
+    const targetWallet = String(req.params.address ?? '').trim();
+    const parsed = inviteDisputeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid dispute payload.' });
+      return;
+    }
+
+    const claimant = await db
+      .select()
+      .from(witnesses)
+      .where(eq(witnesses.walletAddress, targetWallet))
+      .limit(1);
+    if (!claimant[0] || !claimant[0].invitedByWallet) {
+      res.status(404).json({ error: 'No invitation claim found for this Witness.' });
+      return;
+    }
+
+    const inviter = await db
+      .select()
+      .from(witnesses)
+      .where(eq(witnesses.walletAddress, claimant[0].invitedByWallet))
+      .limit(1);
+    if (!inviter[0] || inviter[0].ownerUid !== req.user!.uid) {
+      res.status(403).json({ error: 'Only the named inviter may dispute or remove this claim.' });
+      return;
+    }
+
+    if (parsed.data.action === 'remove') {
+      await db
+        .update(witnesses)
+        .set({
+          invitedByWallet: null,
+          inviteClaimDisputed: false,
+          inviteClaimDisputedReason: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(witnesses.walletAddress, targetWallet));
+    } else {
+      await db
+        .update(witnesses)
+        .set({
+          inviteClaimDisputed: true,
+          inviteClaimDisputedReason: parsed.data.reason ?? 'Disputed by named inviter.',
+          updatedAt: new Date(),
+        })
+        .where(eq(witnesses.walletAddress, targetWallet));
+    }
+
+    await recordAuditLog({
+      actor: req.user!.email ?? req.user!.uid,
+      action: parsed.data.action === 'remove' ? 'INVITE_CLAIM_REMOVED' : 'INVITE_CLAIM_DISPUTED',
+      target: targetWallet,
+      details: parsed.data.reason ?? `Action by inviter ${inviter[0].walletAddress.slice(0, 8)}…`,
+    });
+
+    res.json({ ok: true, action: parsed.data.action });
+  } catch (error) {
+    console.error('Invite dispute failed:', error);
+    res.status(500).json({ error: 'Unable to process invitation dispute.' });
+  }
+});
+
+// Global Era Timeline
+app.get('/api/timeline', async (_req, res) => {
+  try {
+    const items = await listGlobalMilestones();
+    res.json({ milestones: items });
+  } catch (error) {
+    console.error('GET /api/timeline failed:', error);
+    res.status(500).json({ error: 'Unable to load global timeline.' });
+  }
+});
+
+// Living Map (city-level only + approved merchants + yearly growth series)
+app.get('/api/map', async (req, res) => {
+  try {
+    const rawYear = Number(req.query.year);
+    const maxYear = Number.isFinite(rawYear) && rawYear >= 2019 ? rawYear : undefined;
+    const data = await getLivingMapData(maxYear);
+    res.json(data);
+  } catch (error) {
+    console.error('GET /api/map failed:', error);
+    res.status(500).json({ error: 'Unable to load Living Map data.' });
+  }
+});
+
+// Submit a first merchant / warung marker (verified Witness only, enters admin queue)
+app.post('/api/map/markers', requireAuth, writeLimiter, async (req: AuthRequest, res) => {
+  try {
+    const parsed = merchantMarkerCreateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid marker payload.' });
+      return;
+    }
+
+    const owner = await db
+      .select()
+      .from(witnesses)
+      .where(
+        and(
+          eq(witnesses.walletAddress, parsed.data.submittedByWallet),
+          eq(witnesses.ownerUid, req.user!.uid),
+        ),
+      )
+      .limit(1);
+
+    if (!owner[0] || !owner[0].verifiedAt) {
+      res.status(403).json({ error: 'Only verified Witnesses may submit merchant markers.' });
+      return;
+    }
+
+    const [created] = await db
+      .insert(merchantMarkers)
+      .values({
+        id: generateId('mrk'),
+        name: parsed.data.name,
+        category: parsed.data.category,
+        city: parsed.data.city,
+        country: parsed.data.country,
+        yearAccepted: parsed.data.yearAccepted,
+        description: parsed.data.description,
+        submittedByWallet: parsed.data.submittedByWallet,
+        status: 'pending',
+      })
+      .returning();
+
+    await recordAuditLog({
+      actor: req.user!.email ?? req.user!.uid,
+      action: 'MERCHANT_MARKER_SUBMITTED',
+      target: created.id,
+      details: `${created.name} (${created.city}, ${created.country}) — pending review.`,
+    });
+
+    res.status(201).json({ marker: created });
+  } catch (error) {
+    console.error('POST /api/map/markers failed:', error);
+    res.status(500).json({ error: 'Unable to submit merchant marker.' });
+  }
+});
+
+// --- ADMIN DASHBOARD & MODERATION (STRICTLY SERVER-GATED BY ADMIN_EMAILS) ---
+
+app.get('/api/admin/overview', requireAdmin, async (_req: AuthRequest, res) => {
+  try {
+    const data = await getAdminDashboardData();
+    res.json(data);
+  } catch (error) {
+    console.error('GET /api/admin/overview failed:', error);
+    res.status(500).json({ error: 'Unable to load admin dashboard.' });
+  }
+});
+
+app.post('/api/admin/reports/:id', requireAdmin, writeLimiter, async (req: AuthRequest, res) => {
+  try {
+    const parsed = moderationDecisionSchema.safeParse(req.body);
+    if (!parsed.success || (parsed.data.action !== 'dismiss' && parsed.data.action !== 'soft_delete')) {
+      res.status(400).json({ error: 'Use action "dismiss" or "soft_delete".' });
+      return;
+    }
+    const result = await moderateReport({
+      reportId: String(req.params.id),
+      action: parsed.data.action,
+      actor: req.user!.email ?? req.user!.uid,
+      note: parsed.data.note,
+    });
+    if (!result) {
+      res.status(404).json({ error: 'Report not found.' });
+      return;
+    }
+    res.json(result);
+  } catch (error) {
+    console.error('POST /api/admin/reports failed:', error);
+    res.status(500).json({ error: 'Unable to update report.' });
+  }
+});
+
+app.post('/api/admin/markers/:id', requireAdmin, writeLimiter, async (req: AuthRequest, res) => {
+  try {
+    const parsed = moderationDecisionSchema.safeParse(req.body);
+    if (!parsed.success || (parsed.data.action !== 'approve' && parsed.data.action !== 'reject')) {
+      res.status(400).json({ error: 'Use action "approve" or "reject".' });
+      return;
+    }
+    const markerId = String(req.params.id);
+    const nextStatus = parsed.data.action === 'approve' ? 'approved' : 'rejected';
+    const [updated] = await db
+      .update(merchantMarkers)
+      .set({ status: nextStatus })
+      .where(eq(merchantMarkers.id, markerId))
+      .returning();
+    if (!updated) {
+      res.status(404).json({ error: 'Merchant marker not found.' });
+      return;
+    }
+    await recordAuditLog({
+      actor: req.user!.email ?? req.user!.uid,
+      action: nextStatus === 'approved' ? 'MERCHANT_MARKER_APPROVED' : 'MERCHANT_MARKER_REJECTED',
+      target: markerId,
+      details: `${updated.name} (${updated.city}, ${updated.country})`,
+    });
+    res.json({ marker: updated });
+  } catch (error) {
+    console.error('POST /api/admin/markers failed:', error);
+    res.status(500).json({ error: 'Unable to update marker status.' });
+  }
+});
+
+app.post('/api/admin/stories/:id/status', requireAdmin, writeLimiter, async (req: AuthRequest, res) => {
+  try {
+    const storyId = String(req.params.id);
+    const nextStatus = req.body?.status === 'published' ? 'published' : 'removed';
+    const [updated] = await db
+      .update(stories)
+      .set({ status: nextStatus, updatedAt: new Date() })
+      .where(eq(stories.id, storyId))
+      .returning();
+    if (!updated) {
+      res.status(404).json({ error: 'Story not found.' });
+      return;
+    }
+    await recordAuditLog({
+      actor: req.user!.email ?? req.user!.uid,
+      action: nextStatus === 'removed' ? 'STORY_SOFT_DELETED' : 'STORY_RESTORED',
+      target: storyId,
+      details: updated.title,
+    });
+    res.json({ story: updated });
+  } catch (error) {
+    console.error('Story status toggle failed:', error);
+    res.status(500).json({ error: 'Unable to update story status.' });
+  }
+});
+
+app.post('/api/admin/milestones', requireAdmin, writeLimiter, async (req: AuthRequest, res) => {
+  try {
+    const parsed = globalMilestoneUpsertSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid milestone.' });
+      return;
+    }
+    const [created] = await db
+      .insert(globalMilestones)
+      .values({
+        id: generateId('gbl'),
+        ...parsed.data,
+      })
+      .returning();
+    await recordAuditLog({
+      actor: req.user!.email ?? req.user!.uid,
+      action: 'GLOBAL_MILESTONE_ADDED',
+      target: created.id,
+      details: `${created.year} — ${created.titleEn}`,
+    });
+    res.status(201).json({ milestone: created });
+  } catch (error) {
+    console.error('POST /api/admin/milestones failed:', error);
+    res.status(500).json({ error: 'Unable to create global milestone.' });
+  }
+});
+
+app.put('/api/admin/milestones/:id', requireAdmin, writeLimiter, async (req: AuthRequest, res) => {
+  try {
+    const parsed = globalMilestoneUpsertSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid milestone.' });
+      return;
+    }
+    const id = String(req.params.id);
+    const [updated] = await db
+      .update(globalMilestones)
+      .set({ ...parsed.data, updatedAt: new Date() })
+      .where(eq(globalMilestones.id, id))
+      .returning();
+    if (!updated) {
+      res.status(404).json({ error: 'Milestone not found.' });
+      return;
+    }
+    await recordAuditLog({
+      actor: req.user!.email ?? req.user!.uid,
+      action: 'GLOBAL_MILESTONE_UPDATED',
+      target: id,
+      details: `${updated.year} — ${updated.titleEn}`,
+    });
+    res.json({ milestone: updated });
+  } catch (error) {
+    console.error('PUT /api/admin/milestones failed:', error);
+    res.status(500).json({ error: 'Unable to update global milestone.' });
+  }
+});
+
+app.delete('/api/admin/milestones/:id', requireAdmin, writeLimiter, async (req: AuthRequest, res) => {
+  try {
+    const id = String(req.params.id);
+    await db.delete(globalMilestones).where(eq(globalMilestones.id, id));
+    await recordAuditLog({
+      actor: req.user!.email ?? req.user!.uid,
+      action: 'GLOBAL_MILESTONE_DELETED',
+      target: id,
+    });
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('DELETE /api/admin/milestones failed:', error);
+    res.status(500).json({ error: 'Unable to delete global milestone.' });
   }
 });
 

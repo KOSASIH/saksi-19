@@ -2,12 +2,17 @@ export type AppView =
   | 'archive'
   | 'stories'
   | 'story'
+  | 'genealogy'
+  | 'map'
+  | 'timeline'
   | 'verify'
   | 'witness'
   | 'ledger'
-  | 'search';
+  | 'search'
+  | 'admin';
 
 export type Locale = 'en' | 'id';
+export type StoryLanguage = 'en' | 'id' | 'other';
 
 export interface WitnessSummary {
   walletAddress: string;
@@ -16,6 +21,8 @@ export interface WitnessSummary {
   city: string;
   miningStartDate: string;
   invitedByWallet: string | null;
+  inviteClaimDisputed?: boolean;
+  inviteClaimDisputedReason?: string | null;
   eraBadge: string;
   kycYear: number | null;
   migrationDate: string | null;
@@ -29,6 +36,9 @@ export interface WitnessSummary {
   isSeededExample: boolean;
   storyCount?: number;
   inviteeCount?: number;
+  ancestorCount?: number;
+  descendantCount?: number;
+  generation?: number;
   fingerprint?: string;
 }
 
@@ -36,6 +46,7 @@ export interface StoryListItem {
   id: string;
   title: string;
   body: string;
+  language?: string;
   eraTag: string;
   locationLabel: string;
   coverImage: string | null;
@@ -80,6 +91,39 @@ export interface MilestoneRecord {
   type: string;
   date: string;
   note: string;
+}
+
+export interface GlobalMilestoneRecord {
+  id: string;
+  year: number;
+  date: string;
+  eraTag: string;
+  titleEn: string;
+  titleId: string;
+  descriptionEn: string;
+  descriptionId: string;
+  category: string;
+}
+
+export interface GenealogyNode {
+  id: string;
+  name: string;
+  city: string;
+  country: string;
+  eraBadge: string;
+  miningStartDate: string;
+  verified: boolean;
+  disputed: boolean;
+  isSeededExample: boolean;
+  ancestorCount: number;
+  descendantCount: number;
+  generation: number;
+}
+
+export interface GenealogyEdge {
+  source: string;
+  target: string;
+  disputed: boolean;
 }
 
 export interface MerkleRootRecord {
@@ -131,15 +175,49 @@ export interface VerificationChallenge {
 }
 
 export const ERA_OPTIONS = [
-  '2019 Founder Era',
-  '2020 Early Era',
-  '2021 Testnet Era',
-  '2022 Enclosed Era',
-  '2023 Builder Era',
-  '2024 Migration Era',
-  '2025 Open Network Era',
-  '2026 Archive Era',
+  'Founder Era 2019',
+  'Pioneer Era 2020-2021',
+  'Expansion Era 2022-2023',
+  'Migration Era 2024-2025',
+  'Open Network Era 2026+',
 ] as const;
+
+export function eraLabel(dateOrEra: string): string {
+  if (
+    dateOrEra === 'Founder Era 2019' ||
+    dateOrEra === '2019 Founder Era'
+  ) {
+    return 'Founder Era 2019';
+  }
+  if (
+    dateOrEra === 'Pioneer Era 2020-2021' ||
+    dateOrEra === '2020 Early Era' ||
+    dateOrEra === '2021 Testnet Era'
+  ) {
+    return 'Pioneer Era 2020-2021';
+  }
+  if (
+    dateOrEra === 'Expansion Era 2022-2023' ||
+    dateOrEra === '2022 Enclosed Era' ||
+    dateOrEra === '2023 Builder Era'
+  ) {
+    return 'Expansion Era 2022-2023';
+  }
+  if (
+    dateOrEra === 'Migration Era 2024-2025' ||
+    dateOrEra === '2024 Migration Era' ||
+    dateOrEra === '2025 Open Network Era'
+  ) {
+    return 'Migration Era 2024-2025';
+  }
+  return 'Open Network Era 2026+';
+}
+
+export function storyLanguageLabel(lang?: string): string {
+  if (lang === 'id') return 'Bahasa Indonesia';
+  if (lang === 'other') return 'Original Language';
+  return 'English';
+}
 
 export function shortWallet(wallet: string): string {
   if (wallet.length < 14) return wallet;

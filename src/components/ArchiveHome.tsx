@@ -2,10 +2,12 @@ import { useState } from 'react';
 import { ArrowRight, CheckCircle2, Search, AlertTriangle } from 'lucide-react';
 import type { ArchiveOverview, Locale } from '../types';
 import {
+  eraLabel,
   formatArchivalDate,
   looksLikeSecret,
   readingMinutes,
   shortHash,
+  storyLanguageLabel,
 } from '../types';
 import { COPY } from '../i18n';
 import { ArchivalImage } from './ArchivalImage';
@@ -259,7 +261,9 @@ export function ArchiveHome({
               </div>
               <div className="lg:col-span-5 flex flex-col justify-center space-y-4">
                 <div className="text-xs text-[var(--ink-muted)] flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="text-[var(--accent-pi)] font-medium">{leadStory.eraTag}</span>
+                  <span className="text-[var(--accent-pi)] font-medium">{eraLabel(leadStory.eraTag)}</span>
+                  <span aria-hidden="true">&middot;</span>
+                  <span>{storyLanguageLabel(leadStory.language)}</span>
                   <span aria-hidden="true">&middot;</span>
                   <span>{leadStory.locationLabel}</span>
                   <span aria-hidden="true">&middot;</span>
@@ -320,7 +324,9 @@ export function ArchiveHome({
                       </button>
                     </div>
                     <div className="text-xs text-[var(--ink-muted)] flex flex-wrap items-center gap-2">
-                      <span>{story.eraTag}</span>
+                      <span>{eraLabel(story.eraTag)}</span>
+                      <span aria-hidden="true">&middot;</span>
+                      <span>{storyLanguageLabel(story.language)}</span>
                       <span aria-hidden="true">&middot;</span>
                       <span>{story.locationLabel}</span>
                       <span aria-hidden="true">&middot;</span>

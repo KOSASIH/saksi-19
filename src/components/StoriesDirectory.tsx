@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, PenLine } from 'lucide-react';
 import type { StoryListItem } from '../types';
-import { ERA_OPTIONS, formatArchivalDate, readingMinutes, shortHash } from '../types';
+import {
+  ERA_OPTIONS,
+  eraLabel,
+  formatArchivalDate,
+  readingMinutes,
+  shortHash,
+  storyLanguageLabel,
+} from '../types';
 import { ArchivalImage } from './ArchivalImage';
 
 interface StoriesDirectoryProps {
@@ -79,7 +86,7 @@ export function StoriesDirectory({
           >
             All Eras
           </button>
-          {ERA_OPTIONS.slice(0, 6).map((era) => (
+          {ERA_OPTIONS.map((era) => (
             <button
               key={era}
               type="button"
@@ -90,7 +97,7 @@ export function StoriesDirectory({
                   : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               }`}
             >
-              {era.slice(0, 4)}
+              {era}
             </button>
           ))}
         </div>
@@ -141,7 +148,9 @@ export function StoriesDirectory({
                 </button>
               )}
               <div className="text-xs text-[var(--ink-muted)] flex flex-wrap items-center gap-1.5">
-                <span className="text-[var(--accent-pi)]">{story.eraTag}</span>
+                <span className="text-[var(--accent-pi)]">{eraLabel(story.eraTag)}</span>
+                <span aria-hidden="true">&middot;</span>
+                <span>{storyLanguageLabel(story.language)}</span>
                 <span aria-hidden="true">&middot;</span>
                 <span>{formatArchivalDate(story.createdAt)}</span>
                 <span aria-hidden="true">&middot;</span>

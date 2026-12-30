@@ -1,6 +1,7 @@
 import { Globe, Moon, Sun, Zap } from 'lucide-react';
 import type { Locale } from '../types';
 import { COPY } from '../i18n';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface ArchiveFooterProps {
   darkMode: boolean;
@@ -35,6 +36,7 @@ export function ArchiveFooter({
 
         {/* Reading & Accessibility Preferences */}
         <div className="flex flex-wrap items-center gap-2 text-xs">
+          <PWAInstallButton locale={locale} />
           <button
             type="button"
             onClick={onToggleLocale}

@@ -176,6 +176,7 @@ export async function getArchiveOverview() {
         id: stories.id,
         title: stories.title,
         body: stories.body,
+        language: stories.language,
         eraTag: stories.eraTag,
         locationLabel: stories.locationLabel,
         coverImage: stories.coverImage,
@@ -343,6 +344,8 @@ export async function getWitnessDetail(walletAddress: string) {
             country: witnesses.country,
             miningStartDate: witnesses.miningStartDate,
             verifiedAt: witnesses.verifiedAt,
+            inviteClaimDisputed: witnesses.inviteClaimDisputed,
+            inviteClaimDisputedReason: witnesses.inviteClaimDisputedReason,
           })
           .from(witnesses)
           .where(eq(witnesses.invitedByWallet, walletAddress))
@@ -429,6 +432,7 @@ export async function listStories(filters: {
         id: stories.id,
         title: stories.title,
         body: stories.body,
+        language: stories.language,
         eraTag: stories.eraTag,
         locationLabel: stories.locationLabel,
         coverImage: stories.coverImage,
@@ -464,6 +468,7 @@ export async function getStoryDetail(storyId: string) {
         id: stories.id,
         title: stories.title,
         body: stories.body,
+        language: stories.language,
         eraTag: stories.eraTag,
         locationLabel: stories.locationLabel,
         coverImage: stories.coverImage,
@@ -563,6 +568,7 @@ export async function createStoryWithVersion(params: {
   walletAddress: string;
   title: string;
   body: string;
+  language?: string;
   eraTag: string;
   locationLabel: string;
   photo?: {
@@ -612,6 +618,7 @@ export async function createStoryWithVersion(params: {
         walletAddress: params.walletAddress,
         title: params.title,
         body: params.body,
+        language: params.language ?? 'en',
         eraTag: params.eraTag,
         locationLabel: params.locationLabel,
         coverImage,
@@ -667,6 +674,7 @@ export async function appendStoryVersion(params: {
   storyId: string;
   title: string;
   body: string;
+  language?: string;
   locationLabel?: string;
   eraTag?: string;
   actor: string;
@@ -704,6 +712,7 @@ export async function appendStoryVersion(params: {
       .set({
         title: params.title,
         body: params.body,
+        language: params.language ?? current.language,
         locationLabel: params.locationLabel ?? current.locationLabel,
         eraTag: params.eraTag ?? current.eraTag,
         currentVersion: nextVersion,

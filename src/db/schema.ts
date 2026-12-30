@@ -38,6 +38,8 @@ export const witnesses = pgTable(
     network: text('network').notNull().default('testnet'), // 'testnet' | 'mainnet'
     verifiedAt: timestamp('verified_at'),
     verificationTxHash: text('verification_tx_hash'),
+    inviteClaimDisputed: boolean('invite_claim_disputed').notNull().default(false),
+    inviteClaimDisputedReason: text('invite_claim_disputed_reason'),
     isSeededExample: boolean('is_seeded_example').notNull().default(false),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -59,6 +61,7 @@ export const stories = pgTable(
       .references(() => witnesses.walletAddress, { onDelete: 'cascade' }),
     title: text('title').notNull(),
     body: text('body').notNull(),
+    language: text('language').notNull().default('en'),
     eraTag: text('era_tag').notNull(),
     locationLabel: text('location_label').notNull(),
     coverImage: text('cover_image'),
@@ -129,6 +132,46 @@ export const milestones = pgTable(
   (table) => [index('milestones_wallet_idx').on(table.walletAddress)],
 );
 
+export const globalMilestones = pgTable(
+  'global_milestones',
+  {
+    id: text('id').primaryKey(),
+    year: integer('year').notNull(),
+    date: text('date').notNull(), // YYYY-MM-DD
+    eraTag: text('era_tag').notNull(),
+    titleEn: text('title_en').notNull(),
+    titleId: text('title_id').notNull(),
+    descriptionEn: text('description_en').notNull(),
+    descriptionId: text('description_id').notNull(),
+    category: text('category').notNull().default('protocol'), // 'protocol' | 'community' | 'migration'
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [index('global_milestones_year_idx').on(table.year)],
+);
+
+export const merchantMarkers = pgTable(
+  'merchant_markers',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    category: text('category').notNull().default('warung'), // 'warung' | 'merchant' | 'meetup'
+    city: text('city').notNull(),
+    country: text('country').notNull(),
+    yearAccepted: integer('year_accepted').notNull(),
+    description: text('description').notNull(),
+    submittedByWallet: text('submitted_by_wallet')
+      .notNull()
+      .references(() => witnesses.walletAddress, { onDelete: 'cascade' }),
+    status: text('status').notNull().default('pending'), // 'pending' | 'approved' | 'rejected'
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('merchant_markers_status_idx').on(table.status),
+    index('merchant_markers_year_idx').on(table.yearAccepted),
+  ],
+);
+
 export const verificationChallenges = pgTable(
   'verification_challenges',
   {
@@ -191,6 +234,7 @@ export const auditLogs = pgTable(
 export const witnessesRelations = relations(witnesses, ({ many }) => ({
   stories: many(stories),
   milestones: many(milestones),
+  merchantMarkers: many(merchantMarkers),
 }));
 
 export const storiesRelations = relations(stories, ({ one, many }) => ({

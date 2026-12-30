@@ -184,14 +184,11 @@ export function looksLikeSecretOrPassphrase(value: string): boolean {
 
 export function deriveEraBadge(miningStartDate: string): string {
   const year = Number(miningStartDate.slice(0, 4));
-  if (!Number.isFinite(year) || year <= 2019) return '2019 Founder Era';
-  if (year === 2020) return '2020 Early Era';
-  if (year === 2021) return '2021 Testnet Era';
-  if (year === 2022) return '2022 Enclosed Era';
-  if (year === 2023) return '2023 Builder Era';
-  if (year === 2024) return '2024 Migration Era';
-  if (year === 2025) return '2025 Open Network Era';
-  return `${year} Archive Era`;
+  if (!Number.isFinite(year) || year <= 2019) return 'Founder Era 2019';
+  if (year <= 2021) return 'Pioneer Era 2020-2021';
+  if (year <= 2023) return 'Expansion Era 2022-2023';
+  if (year <= 2025) return 'Migration Era 2024-2025';
+  return 'Open Network Era 2026+';
 }
 
 export function formatShortWallet(wallet: string): string {
