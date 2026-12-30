@@ -1,0 +1,224 @@
+import { relations } from 'drizzle-orm';
+import {
+  boolean,
+  index,
+  integer,
+  pgTable,
+  serial,
+  text,
+  timestamp,
+} from 'drizzle-orm/pg-core';
+
+export const users = pgTable('users', {
+  id: serial('id').primaryKey(),
+  uid: text('uid').notNull().unique(),
+  email: text('email').notNull(),
+  displayName: text('display_name'),
+  role: text('role').notNull().default('pioneer'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const witnesses = pgTable(
+  'witnesses',
+  {
+    walletAddress: text('wallet_address').primaryKey(),
+    ownerUid: text('owner_uid').references(() => users.uid),
+    displayName: text('display_name').notNull(),
+    country: text('country').notNull(),
+    city: text('city').notNull(),
+    miningStartDate: text('mining_start_date').notNull(), // YYYY-MM-DD
+    invitedByWallet: text('invited_by_wallet'),
+    eraBadge: text('era_badge').notNull(),
+    kycYear: integer('kyc_year'),
+    migrationDate: text('migration_date'),
+    firstTransactionStory: text('first_transaction_story'),
+    firstPhone: text('first_phone'),
+    bio: text('bio'),
+    legacyContact: text('legacy_contact'),
+    network: text('network').notNull().default('testnet'), // 'testnet' | 'mainnet'
+    verifiedAt: timestamp('verified_at'),
+    verificationTxHash: text('verification_tx_hash'),
+    isSeededExample: boolean('is_seeded_example').notNull().default(false),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('witnesses_country_idx').on(table.country),
+    index('witnesses_era_idx').on(table.eraBadge),
+    index('witnesses_invited_by_idx').on(table.invitedByWallet),
+    index('witnesses_owner_uid_idx').on(table.ownerUid),
+  ],
+);
+
+export const stories = pgTable(
+  'stories',
+  {
+    id: text('id').primaryKey(),
+    walletAddress: text('wallet_address')
+      .notNull()
+      .references(() => witnesses.walletAddress, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    eraTag: text('era_tag').notNull(),
+    locationLabel: text('location_label').notNull(),
+    coverImage: text('cover_image'),
+    status: text('status').notNull().default('published'), // 'published' | 'flagged' | 'removed'
+    currentVersion: integer('current_version').notNull().default(1),
+    latestHash: text('latest_hash').notNull(),
+    duplicateFingerprint: text('duplicate_fingerprint').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('stories_wallet_idx').on(table.walletAddress),
+    index('stories_era_idx').on(table.eraTag),
+    index('stories_status_idx').on(table.status),
+    index('stories_created_at_idx').on(table.createdAt),
+  ],
+);
+
+export const storyVersions = pgTable(
+  'story_versions',
+  {
+    id: text('id').primaryKey(),
+    storyId: text('story_id')
+      .notNull()
+      .references(() => stories.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    bodyHash: text('body_hash').notNull(),
+    prevVersionHash: text('prev_version_hash'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('story_versions_story_idx').on(table.storyId)],
+);
+
+export const photos = pgTable(
+  'photos',
+  {
+    id: text('id').primaryKey(),
+    storyId: text('story_id')
+      .notNull()
+      .references(() => stories.id, { onDelete: 'cascade' }),
+    storageKey: text('storage_key').notNull(),
+    ipfsCid: text('ipfs_cid'),
+    mimeType: text('mime_type').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    caption: text('caption'),
+    sha256: text('sha256').notNull(),
+    dataUrl: text('data_url').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('photos_story_idx').on(table.storyId)],
+);
+
+export const milestones = pgTable(
+  'milestones',
+  {
+    id: text('id').primaryKey(),
+    walletAddress: text('wallet_address')
+      .notNull()
+      .references(() => witnesses.walletAddress, { onDelete: 'cascade' }),
+    type: text('type').notNull(), // 'mining_start' | 'kyc_verified' | 'migration' | 'first_tx' | 'first_merchant' | 'meetup' | 'custom'
+    date: text('date').notNull(), // YYYY-MM-DD
+    note: text('note').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('milestones_wallet_idx').on(table.walletAddress)],
+);
+
+export const verificationChallenges = pgTable(
+  'verification_challenges',
+  {
+    id: text('id').primaryKey(),
+    code: text('code').notNull().unique(),
+    ownerUid: text('owner_uid').references(() => users.uid),
+    network: text('network').notNull().default('testnet'),
+    targetWallet: text('target_wallet').notNull(),
+    expectedAmount: text('expected_amount').notNull(),
+    walletAddress: text('wallet_address'),
+    expiresAt: timestamp('expires_at').notNull(),
+    status: text('status').notNull().default('pending'), // 'pending' | 'verified' | 'expired'
+    txHash: text('tx_hash'),
+    lastCheckedAt: timestamp('last_checked_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('challenges_code_idx').on(table.code),
+    index('challenges_status_idx').on(table.status),
+  ],
+);
+
+export const merkleRoots = pgTable('merkle_roots', {
+  date: text('date').primaryKey(), // YYYY-MM-DD
+  rootHash: text('root_hash').notNull(),
+  storyCount: integer('story_count').notNull(),
+  leafHashesJson: text('leaf_hashes_json').notNull(),
+  signature: text('signature').notNull(),
+  publicKeyPem: text('public_key_pem').notNull(),
+  computedAt: timestamp('computed_at').defaultNow().notNull(),
+});
+
+export const reports = pgTable(
+  'reports',
+  {
+    id: text('id').primaryKey(),
+    targetType: text('target_type').notNull(), // 'story' | 'witness'
+    targetId: text('target_id').notNull(),
+    reporterUid: text('reporter_uid').references(() => users.uid),
+    reason: text('reason').notNull(),
+    status: text('status').notNull().default('open'), // 'open' | 'dismissed' | 'removed'
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('reports_status_idx').on(table.status)],
+);
+
+export const auditLogs = pgTable(
+  'audit_logs',
+  {
+    id: text('id').primaryKey(),
+    actor: text('actor').notNull(),
+    action: text('action').notNull(),
+    target: text('target').notNull(),
+    details: text('details'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('audit_logs_created_at_idx').on(table.createdAt)],
+);
+
+export const witnessesRelations = relations(witnesses, ({ many }) => ({
+  stories: many(stories),
+  milestones: many(milestones),
+}));
+
+export const storiesRelations = relations(stories, ({ one, many }) => ({
+  witness: one(witnesses, {
+    fields: [stories.walletAddress],
+    references: [witnesses.walletAddress],
+  }),
+  versions: many(storyVersions),
+  photos: many(photos),
+}));
+
+export const storyVersionsRelations = relations(storyVersions, ({ one }) => ({
+  story: one(stories, {
+    fields: [storyVersions.storyId],
+    references: [stories.id],
+  }),
+}));
+
+export const photosRelations = relations(photos, ({ one }) => ({
+  story: one(stories, {
+    fields: [photos.storyId],
+    references: [stories.id],
+  }),
+}));
+
+export const milestonesRelations = relations(milestones, ({ one }) => ({
+  witness: one(witnesses, {
+    fields: [milestones.walletAddress],
+    references: [witnesses.walletAddress],
+  }),
+}));

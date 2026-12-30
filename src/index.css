@@ -1,1 +1,109 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --bg-canvas: #FBF9F5;
+  --bg-surface: #F3EFE7;
+  --bg-elevated: #FFFFFF;
+  --border-hairline: #E2DACB;
+  --border-strong: #C9BFA9;
+  --ink-primary: #161A26;
+  --ink-secondary: #4D4940;
+  --ink-muted: #706A5E;
+  --accent-pi: #5C2D91;
+  --accent-pi-hover: #4A2376;
+  --accent-gold: #8D6721;
+}
+
+.dark {
+  --bg-canvas: #0D111C;
+  --bg-surface: #141928;
+  --bg-elevated: #1A2134;
+  --border-hairline: #262F48;
+  --border-strong: #374363;
+  --ink-primary: #F4F0E8;
+  --ink-secondary: #C5BFAF;
+  --ink-muted: #918B7C;
+  --accent-pi: #B794F4;
+  --accent-pi-hover: #D6BCFA;
+  --accent-gold: #D5B05C;
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  min-height: 100vh;
+}
+
+.font-display {
+  font-family: var(--font-serif);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.headline-balance {
+  text-wrap: balance;
+}
+
+.drop-cap::first-letter {
+  font-family: var(--font-serif);
+  font-size: 3.6rem;
+  font-weight: 600;
+  line-height: 0.85;
+  float: left;
+  padding-right: 0.55rem;
+  padding-top: 0.18rem;
+  color: var(--accent-pi);
+}
+
+/* Data Saver Mode: strip transitions and heavy motion cleanly */
+.data-saver *,
+.data-saver *::before,
+.data-saver *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Clean archival print layout for Akta Pioneer Certificate & QR */
+@media print {
+  header,
+  footer,
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #FFFFFF !important;
+    color: #161A26 !important;
+  }
+  .print-only-frame {
+    border: none !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+}

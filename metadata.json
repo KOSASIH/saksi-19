@@ -1,6 +1,6 @@
 {
-  "name": "",
-  "description": "",
+  "name": "SAKSI-19 — Eternal Archive of Pi Pioneers",
+  "description": "Independent cryptographic archive preserving verified Pi Network Pioneer memories through passphrase-free wallet ownership proofs, SHA-256 story hash chains, daily Ed25519-signed Merkle roots, and printable Witness certificates.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
