@@ -208,7 +208,7 @@ export const reports = pgTable(
   'reports',
   {
     id: text('id').primaryKey(),
-    targetType: text('target_type').notNull(), // 'story' | 'witness'
+    targetType: text('target_type').notNull(), // 'story' | 'witness' | 'corroboration' | 'dispute'
     targetId: text('target_id').notNull(),
     reporterUid: text('reporter_uid').references(() => users.uid),
     reason: text('reason').notNull(),
@@ -216,6 +216,88 @@ export const reports = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [index('reports_status_idx').on(table.status)],
+);
+
+export const corroborations = pgTable(
+  'corroborations',
+  {
+    id: text('id').primaryKey(),
+    storyId: text('story_id')
+      .notNull()
+      .references(() => stories.id, { onDelete: 'cascade' }),
+    // Nullable when displayMode is 'anonymous_with_proof' so identity remains sealed
+    witnessWallet: text('witness_wallet').references(() => witnesses.walletAddress, {
+      onDelete: 'set null',
+    }),
+    // Server-side ownership reference only; never returned in public API responses
+    authorUid: text('author_uid').references(() => users.uid),
+    relationship: text('relationship').notNull(), // 'saw_directly' | 'heard_from_source' | 'family_member' | 'same_location' | 'researcher'
+    note: text('note'),
+    displayMode: text('display_mode').notNull().default('full_name'), // 'full_name' | 'initials' | 'anonymous_with_proof'
+    publicDisplayLabel: text('public_display_label').notNull(),
+    // SHA-256 salted commitment proving a real independent identity without exposing PII
+    identityCommitmentHash: text('identity_commitment_hash').notNull(),
+    // City-level only; exact street addresses and live GPS are never stored
+    city: text('city').notNull(),
+    country: text('country').notNull(),
+    // Optional hashed household grouping used transparently to score diversity honestly
+    householdGroupHash: text('household_group_hash'),
+    // Explicit consent required before publicly naming a living person from Genealogy
+    livingPersonConsent: boolean('living_person_consent').notNull().default(false),
+    statementHash: text('statement_hash').notNull(),
+    ledgerSignature: text('ledger_signature').notNull(),
+    merkleDate: text('merkle_date').notNull(), // YYYY-MM-DD
+    status: text('status').notNull().default('active'), // 'active' | 'flagged' | 'removed'
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('corroborations_story_idx').on(table.storyId),
+    index('corroborations_wallet_idx').on(table.witnessWallet),
+    index('corroborations_merkle_date_idx').on(table.merkleDate),
+    index('corroborations_status_idx').on(table.status),
+    index('corroborations_story_author_idx').on(table.storyId, table.authorUid),
+  ],
+);
+
+export const storyDisputes = pgTable(
+  'story_disputes',
+  {
+    id: text('id').primaryKey(),
+    storyId: text('story_id')
+      .notNull()
+      .references(() => stories.id, { onDelete: 'cascade' }),
+    // Optional link if the dispute targets a specific corroboration instead of the whole story
+    targetCorroborationId: text('target_corroboration_id').references(
+      () => corroborations.id,
+      { onDelete: 'set null' },
+    ),
+    disputerWallet: text('disputer_wallet').references(() => witnesses.walletAddress, {
+      onDelete: 'set null',
+    }),
+    // Server-side ownership reference only; never returned in public API responses
+    authorUid: text('author_uid').references(() => users.uid),
+    displayMode: text('display_mode').notNull().default('full_name'), // 'full_name' | 'initials' | 'anonymous_with_proof'
+    publicDisplayLabel: text('public_display_label').notNull(),
+    identityCommitmentHash: text('identity_commitment_hash').notNull(),
+    city: text('city').notNull(),
+    country: text('country').notNull(),
+    livingPersonConsent: boolean('living_person_consent').notNull().default(false),
+    reasonCategory: text('reason_category').notNull(), // 'timeline_mismatch' | 'location_mismatch' | 'identity_concern' | 'missing_context' | 'other'
+    reason: text('reason').notNull(),
+    statementHash: text('statement_hash').notNull(),
+    ledgerSignature: text('ledger_signature').notNull(),
+    merkleDate: text('merkle_date').notNull(), // YYYY-MM-DD
+    status: text('status').notNull().default('open'), // 'open' | 'reviewed' | 'upheld_note' | 'resolved' | 'removed'
+    moderatorNote: text('moderator_note'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('story_disputes_story_idx').on(table.storyId),
+    index('story_disputes_target_corroboration_idx').on(table.targetCorroborationId),
+    index('story_disputes_status_idx').on(table.status),
+    index('story_disputes_merkle_date_idx').on(table.merkleDate),
+  ],
 );
 
 export const auditLogs = pgTable(
@@ -235,6 +317,8 @@ export const witnessesRelations = relations(witnesses, ({ many }) => ({
   stories: many(stories),
   milestones: many(milestones),
   merchantMarkers: many(merchantMarkers),
+  corroborations: many(corroborations),
+  disputes: many(storyDisputes),
 }));
 
 export const storiesRelations = relations(stories, ({ one, many }) => ({
@@ -244,6 +328,35 @@ export const storiesRelations = relations(stories, ({ one, many }) => ({
   }),
   versions: many(storyVersions),
   photos: many(photos),
+  corroborations: many(corroborations),
+  disputes: many(storyDisputes),
+}));
+
+export const corroborationsRelations = relations(corroborations, ({ one, many }) => ({
+  story: one(stories, {
+    fields: [corroborations.storyId],
+    references: [stories.id],
+  }),
+  witness: one(witnesses, {
+    fields: [corroborations.witnessWallet],
+    references: [witnesses.walletAddress],
+  }),
+  disputes: many(storyDisputes),
+}));
+
+export const storyDisputesRelations = relations(storyDisputes, ({ one }) => ({
+  story: one(stories, {
+    fields: [storyDisputes.storyId],
+    references: [stories.id],
+  }),
+  targetCorroboration: one(corroborations, {
+    fields: [storyDisputes.targetCorroborationId],
+    references: [corroborations.id],
+  }),
+  disputer: one(witnesses, {
+    fields: [storyDisputes.disputerWallet],
+    references: [witnesses.walletAddress],
+  }),
 }));
 
 export const storyVersionsRelations = relations(storyVersions, ({ one }) => ({
