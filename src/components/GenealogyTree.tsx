@@ -285,12 +285,16 @@ export function GenealogyTree({
       ctx.setLineDash([]);
     }
 
-    // Level-of-detail node rendering for 10,000+ node performance
-    const showLabels = scale >= 0.55 || nodes.length <= 24;
+    // Level-of-detail node rendering for 10,000+ nodes & clean mobile readability:
+    // Show labels only for selected, hovered, search match, root node (Gen 1), or when zoomed in.
+    const isNarrowViewport = width < 640;
+    const showAllLabels = scale >= (isNarrowViewport ? 1.55 : 1.25);
     const baseRadius = nodes.length > 2000 ? 3.5 : nodes.length > 200 ? 5 : 9;
 
     ctx.font = '12px "DM Sans", sans-serif';
     ctx.textBaseline = 'middle';
+
+    const labelQueue: { text: string; x: number; y: number; priority: boolean }[] = [];
 
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
@@ -300,6 +304,7 @@ export function GenealogyTree({
 
       const isSelected = selectedNode?.id === n.id;
       const isHovered = hoveredNodeId === n.id;
+      const isRoot = n.generation === 1;
       const matchesSearch =
         query.length > 0 &&
         (n.name.toLowerCase().includes(query) ||
@@ -331,14 +336,44 @@ export function GenealogyTree({
       }
       ctx.globalAlpha = 1;
 
-      if (showLabels || isSelected || isHovered || matchesSearch) {
-        ctx.fillStyle = isDark ? '#F3EFE6' : '#1C1F26';
-        ctx.fillText(
-          `${n.name} · Gen ${n.generation}`,
-          sx + r + 7,
-          sy,
-        );
+      if (isSelected || isHovered || matchesSearch || isRoot || showAllLabels) {
+        labelQueue.push({
+          text: `${n.name} · Gen ${n.generation}`,
+          x: sx + r + 7,
+          y: sy,
+          priority: isSelected || isHovered || matchesSearch || isRoot,
+        });
       }
+    }
+
+    // Draw non-overlapping backgrounded labels (priority labels first)
+    labelQueue.sort((a, b) => Number(b.priority) - Number(a.priority));
+    const placedBoxes: { x1: number; y1: number; x2: number; y2: number }[] = [];
+    for (const lbl of labelQueue) {
+      const metrics = ctx.measureText(lbl.text);
+      const padX = 5;
+      const boxH = 18;
+      const drawX =
+        lbl.x + metrics.width + padX * 2 > width - 6
+          ? Math.max(6, lbl.x - metrics.width - 28)
+          : lbl.x;
+      const x1 = drawX - padX;
+      const y1 = lbl.y - boxH / 2;
+      const x2 = drawX + metrics.width + padX;
+      const y2 = lbl.y + boxH / 2;
+
+      if (
+        !lbl.priority &&
+        placedBoxes.some((b) => !(x2 < b.x1 || x1 > b.x2 || y2 < b.y1 || y1 > b.y2))
+      ) {
+        continue;
+      }
+      placedBoxes.push({ x1, y1, x2, y2 });
+
+      ctx.fillStyle = isDark ? 'rgba(18, 22, 34, 0.88)' : 'rgba(244, 241, 234, 0.9)';
+      ctx.fillRect(x1, y1, x2 - x1, boxH);
+      ctx.fillStyle = isDark ? '#F3EFE6' : '#1C1F26';
+      ctx.fillText(lbl.text, drawX, lbl.y);
     }
   }, [hoveredNodeId, searchQuery, selectedNode]);
 

@@ -110,19 +110,20 @@ export function LivingMap({
     return () => window.clearInterval(timer);
   }, [playing, dataSaver]);
 
-  // Lazy-load MapLibre GL with fixed worker URL and reliable CARTO raster tiles.
-  // Automatically switches to built-in VectorWorldMap if tiles/WebGL cannot load.
+  // Lazy-load MapLibre GL with fixed worker URL and free no-key OpenStreetMap standard tiles.
+  // Automatically switches to built-in VectorWorldMap if live tiles fail to load within 4 seconds.
   useEffect(() => {
     if (dataSaver || mapMode !== 'tiles' || !mapContainerRef.current) return;
     let cancelled = false;
+    let didLoad = false;
     let tileErrorCount = 0;
 
     const loadTimeout = window.setTimeout(() => {
-      if (!cancelled && !mapReady) {
+      if (!cancelled && !didLoad) {
         setTilesFailed(true);
         setMapMode('vector');
       }
-    }, 6000);
+    }, 4000);
 
     const initMap = async () => {
       try {
@@ -136,36 +137,42 @@ export function LivingMap({
         }
 
         const isDark = document.documentElement.classList.contains('dark');
-        const tileBase = isDark ? 'dark_all' : 'light_all';
 
         const map = new maplibregl.Map({
           container: mapContainerRef.current,
           style: {
             version: 8,
             sources: {
-              carto: {
+              osm: {
                 type: 'raster',
-                tiles: [
-                  `https://a.basemaps.cartocdn.com/${tileBase}/{z}/{x}/{y}.png`,
-                  `https://b.basemaps.cartocdn.com/${tileBase}/{z}/{x}/{y}.png`,
-                  `https://c.basemaps.cartocdn.com/${tileBase}/{z}/{x}/{y}.png`,
-                ],
+                tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
                 tileSize: 256,
+                attribution:
+                  '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
               },
             },
             layers: [
               {
-                id: 'carto-layer',
+                id: 'osm-layer',
                 type: 'raster',
-                source: 'carto',
+                source: 'osm',
                 minzoom: 0,
                 maxzoom: 19,
+                paint: isDark
+                  ? {
+                      'raster-brightness-max': 0.72,
+                      'raster-contrast': 0.15,
+                      'raster-saturation': -0.45,
+                    }
+                  : {
+                      'raster-saturation': -0.15,
+                    },
               },
             ],
           },
           center: [85, 8],
           zoom: 1.55,
-          attributionControl: false,
+          attributionControl: { compact: true },
         });
 
         map.addControl(
@@ -173,6 +180,7 @@ export function LivingMap({
           'top-right',
         );
         map.on('load', () => {
+          didLoad = true;
           window.clearTimeout(loadTimeout);
           if (!cancelled) {
             setMapReady(true);
@@ -592,7 +600,7 @@ export function LivingMap({
             )}
             {tilesFailed && mapMode === 'vector' && (
               <p className="px-4 py-1.5 text-[11px] text-[var(--ink-muted)] border-t border-[var(--border-hairline)] bg-[var(--bg-elevated)]">
-                Showing built-in archival vector map (external tile server unreachable in this environment).
+                Live map tiles did not respond within 4 seconds — switched to built-in Vector Atlas. You can retry Live Tiles anytime using the toggle above.
               </p>
             )}
           </div>
